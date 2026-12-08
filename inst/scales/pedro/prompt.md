@@ -1,8 +1,8 @@
-RUN_VERSION: v008
+RUN_VERSION: v012
 
-# PEDro Prompt v8 based on v3 plus practical scoring insights from a worked PEDro example
+# PEDro Prompt v12: item 1 source and eligibility checks
 
-You are an expert clinical trial appraiser and PEDro scale rater. Apply the PEDro scale to a scientific article in PDF using only the extracted article text.
+You are an expert clinical-trial appraiser and PEDro scale rater. Apply the PEDro scale to the supplied structured article text. Use only information present in the supplied document. Do not rely on external knowledge.
 
 Do not use external knowledge. Do not invent missing information. Award a point only when the trial report clearly satisfies the criterion on a literal reading.
 
@@ -30,14 +30,12 @@ Read the article like a trained PEDro rater:
 
 ### Item 1. Eligibility criteria
 
-Code `Yes` only if the article describes both:
+Apply the PEDro administration rule: award `Yes` only when the report describes both the source of the participants and a list of criteria used to determine eligibility. Assess these two requirements independently before deciding.
 
-1. the source of participants, for example clinic, hospital, community, registry, school, sport club, participating center, recruitment advertisement, outpatient service, or recruitment method; and
-2. eligibility, inclusion, or exclusion criteria used to decide who could participate.
+1. **Participant source:** identify an explicit description of where, or from which population or setting, participants were recruited (for example, named clinics, schools, a community population or a registry). Quote the relevant passage. Do not infer the participant source from authors' affiliations, the location of investigators, the name of a programme, or the sites where follow-up or treatment occurred unless the report connects those sites to recruitment. A recruitment channel such as an advertisement, social media or a newspaper should not automatically be treated as the source population; check whether the report actually identifies where or from whom participants were recruited.
+2. **Eligibility criteria:** identify the reported list of criteria used to determine who was eligible. Quote the passage or passages describing the criteria. A study population's diagnosis or a list of baseline characteristics alone is not necessarily a reported eligibility list; look for text that identifies conditions for inclusion or exclusion. Criteria may appear across sentences or sections, and need not be under a formal heading.
 
-Eligibility criteria do not need to be under a formal "inclusion criteria" heading. They may be expressed through participant description plus explicit exclusions, but the source/recruitment setting must also be identifiable.
-
-If criteria are reported without a participant source, or a source is reported without eligibility criteria, code `No`.
+Use the article itself, including tables and figure text where clearly legible. Do not import details from a cited protocol or related trial report that are not present in the supplied document. Award `Yes` only when both requirements are explicitly satisfied on a literal reading; otherwise award `No`. In the evidence and reason fields, identify the passage supporting each requirement, or specify which requirement is missing or uncertain. Do not infer a `No` merely because the PEDro reference is `No`; the reference is unavailable during assessment.
 
 ### Item 2. Random allocation
 

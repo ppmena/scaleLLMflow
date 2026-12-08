@@ -2,12 +2,12 @@
   "scale": "pedro",
   "model": "scale",
   "provider": "all",
-  "prompt_version": "v008",
+  "prompt_version": "v012",
   "status": "accepted",
-  "source_prompt": "Automatizar PEDro/prompts/v008/prompt_usado.md",
+  "source_prompt": "PEDro v008, item 1 candidate evaluated on 100 training articles using gemini-3.8-flash on 2026-12-08",
   "items": 11,
   "score_items": "2-11",
-  "notes": "PEDro v008 prompt; item 1 is reported but excluded from the official total.",
+  "notes": "All 11 items are assessed. The official PEDro total sums items 2–11. The item 1 refinement was selected on training data and still requires independent validation.",
   "response_schema": {
     "type": "object",
     "required_item_keys": [
@@ -153,5 +153,6 @@
       ],
       "na_policy": "fail"
     }
-  }
+  },
+  "training_evaluated_prompt_sha256": "2ccbf6da3c207193d39408b9ec158a8186c625231ba78f136cc5a8d254f563f9"
 }

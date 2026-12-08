@@ -25,7 +25,7 @@ From a local checkout:
 
 ```powershell
 R CMD build .
-R CMD INSTALL scaleLLMflow_0.4.4.tar.gz
+R CMD INSTALL scaleLLMflow_0.4.5.tar.gz
 ```
 
 For development in RStudio:
