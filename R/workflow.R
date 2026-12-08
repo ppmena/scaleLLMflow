@@ -18,7 +18,12 @@ build_provenance <- function(article_path, article_text, prompt_text, full_promp
                              resolved, provider, model, temperature, top_p,
                              timeout, strip_references, max_retries,
                               retry_wait_seconds, retry_backoff, rate_limit_seconds,
-                              run_id = new_run_id(), validation_status = "pending") {
+                              run_id = new_run_id(), validation_status = "pending",
+                              conversion_elapsed_seconds = NA_real_,
+                              conversion_usage = list(), assessment_elapsed_seconds = NA_real_,
+                              assessment_usage = list(), run_elapsed_seconds = NA_real_,
+                              conversion_mode = "basic", conversion_provider = "none",
+                              conversion_model = "") {
   package_version <- tryCatch(as.character(utils::packageVersion("scaleLLMflow")),
     error = function(e) "development")
   list(
@@ -53,7 +58,23 @@ build_provenance <- function(article_path, article_text, prompt_text, full_promp
     retry_wait_seconds = retry_wait_seconds,
     retry_backoff = retry_backoff,
     rate_limit_seconds = rate_limit_seconds,
-    validation_status = validation_status
+    validation_status = validation_status,
+    conversion_mode = as.character(conversion_mode),
+    conversion_provider = as.character(conversion_provider),
+    conversion_model = as.character(conversion_model),
+    conversion_elapsed_seconds = as.numeric(conversion_elapsed_seconds),
+    conversion_llm_calls = as.integer(conversion_usage$calls %||% 0L),
+    conversion_llm_elapsed_seconds = as.numeric(conversion_usage$elapsed_seconds %||% NA_real_),
+    conversion_input_tokens = as.numeric(conversion_usage$input_tokens %||% NA_real_),
+    conversion_output_tokens = as.numeric(conversion_usage$output_tokens %||% NA_real_),
+    conversion_total_tokens = as.numeric(conversion_usage$total_tokens %||% NA_real_),
+    assessment_elapsed_seconds = as.numeric(assessment_elapsed_seconds),
+    assessment_input_tokens = as.numeric(assessment_usage$input_tokens %||% NA_real_),
+    assessment_output_tokens = as.numeric(assessment_usage$output_tokens %||% NA_real_),
+    assessment_total_tokens = as.numeric(assessment_usage$total_tokens %||% NA_real_),
+    assessment_cached_input_tokens = as.numeric(assessment_usage$cached_input_tokens %||% NA_real_),
+    assessment_reasoning_tokens = as.numeric(assessment_usage$reasoning_tokens %||% NA_real_),
+    run_elapsed_seconds = as.numeric(run_elapsed_seconds)
   )
 }
 
@@ -73,6 +94,50 @@ compare_reference_scores <- function(scores, reference_scores, items) {
     Obtained = obtained,
     Expected = expected,
     Correct = !is.na(obtained) & !is.na(expected) & obtained == expected,
+    stringsAsFactors = FALSE
+  )
+}
+
+execution_report_record <- function(id, file, provider, model, status,
+                                    provenance = list(), fallback_elapsed = NA_real_) {
+  if (!length(id)) {
+    return(data.frame(
+      ID = character(), File = character(), Provider = character(), Model = character(),
+      Status = character(), Conversion_Mode = character(), Conversion_Provider = character(),
+      Conversion_Model = character(), Run_Elapsed_Seconds = numeric(),
+      Conversion_Elapsed_Seconds = numeric(), Conversion_LLM_Calls = integer(),
+      Conversion_LLM_Elapsed_Seconds = numeric(), Conversion_Input_Tokens = numeric(),
+      Conversion_Output_Tokens = numeric(), Conversion_Total_Tokens = numeric(),
+      Assessment_Elapsed_Seconds = numeric(), Assessment_Input_Tokens = numeric(),
+      Assessment_Output_Tokens = numeric(), Assessment_Total_Tokens = numeric(),
+      Assessment_Cached_Input_Tokens = numeric(), Assessment_Reasoning_Tokens = numeric(),
+      stringsAsFactors = FALSE
+    ))
+  }
+  field <- function(name, default = NA_real_) {
+    value <- provenance[[name]]
+    if (is.null(value) || !length(value)) default else as.numeric(value[[1]])
+  }
+  data.frame(
+    ID = as.character(id), File = as.character(file),
+    Provider = provider_alias(provider), Model = as.character(model),
+    Status = as.character(status),
+    Conversion_Mode = as.character(provenance$conversion_mode %||% "basic"),
+    Conversion_Provider = as.character(provenance$conversion_provider %||% "none"),
+    Conversion_Model = as.character(provenance$conversion_model %||% ""),
+    Run_Elapsed_Seconds = field("run_elapsed_seconds", fallback_elapsed),
+    Conversion_Elapsed_Seconds = field("conversion_elapsed_seconds"),
+    Conversion_LLM_Calls = field("conversion_llm_calls", 0),
+    Conversion_LLM_Elapsed_Seconds = field("conversion_llm_elapsed_seconds"),
+    Conversion_Input_Tokens = field("conversion_input_tokens"),
+    Conversion_Output_Tokens = field("conversion_output_tokens"),
+    Conversion_Total_Tokens = field("conversion_total_tokens"),
+    Assessment_Elapsed_Seconds = field("assessment_elapsed_seconds"),
+    Assessment_Input_Tokens = field("assessment_input_tokens"),
+    Assessment_Output_Tokens = field("assessment_output_tokens"),
+    Assessment_Total_Tokens = field("assessment_total_tokens"),
+    Assessment_Cached_Input_Tokens = field("assessment_cached_input_tokens"),
+    Assessment_Reasoning_Tokens = field("assessment_reasoning_tokens"),
     stringsAsFactors = FALSE
   )
 }
@@ -181,6 +246,7 @@ run_article <- function(article_path = NULL, scale = "mqs", provider = "gemini",
                         max_retries = 3, retry_wait_seconds = 1, retry_backoff = 2,
                         rate_limit_seconds = 0, reference_scores = NULL,
                         validation_mode = c("free", "reference"), write_evidence = TRUE) {
+  article_started <- proc.time()[["elapsed"]]
   if (is.null(article_path)) {
     article_path <- pdf_path
   }
@@ -199,11 +265,15 @@ run_article <- function(article_path = NULL, scale = "mqs", provider = "gemini",
 
   resolved <- resolve_prompt(scale, model, provider = provider, registry_dir = registry_dir)
   prompt_text <- paste(readLines(resolved$prompt_path, warn = FALSE, encoding = "UTF-8"), collapse = "\n")
+  conversion_started <- proc.time()[["elapsed"]]
   article_text <- extract_article_text(article_path, filetype = filetype,
     strip_references = strip_references, tables_advanced = tables_advanced,
     cache_markdown = cache_markdown, conversion = conversion,
     provider = conversion_provider, model = conversion_model,
     conversion_prompt = conversion_prompt, max_chars = max_chars)
+  conversion_elapsed <- unname(proc.time()[["elapsed"]] - conversion_started)
+  conversion_calls <- attr(article_text, "scaleLLMflow_conversion_calls", exact = TRUE) %||% list()
+  conversion_usage <- aggregate_llm_usage(conversion_calls)
 
   if (nchar(trimws(article_text)) < 100) {
     stop("Article without sufficient extractable text: ", article_path, call. = FALSE)
@@ -224,13 +294,25 @@ run_article <- function(article_path = NULL, scale = "mqs", provider = "gemini",
     retry_wait_seconds = retry_wait_seconds,
     retry_backoff = retry_backoff,
     rate_limit_seconds = rate_limit_seconds,
-    response_schema = resolved$metadata$response_schema
+    response_schema = resolved$metadata$response_schema,
+    return_metadata = TRUE
   )
+  assessment_usage <- llm_usage(raw_response)
+  assessment_elapsed <- llm_elapsed_seconds(raw_response)
+  run_elapsed <- unname(proc.time()[["elapsed"]] - article_started)
 
   provenance <- build_provenance(
     article_path, article_text, prompt_text, full_prompt, resolved, provider,
     model, temperature, top_p, timeout, strip_references, max_retries,
-    retry_wait_seconds, retry_backoff, rate_limit_seconds
+    retry_wait_seconds, retry_backoff, rate_limit_seconds,
+    conversion_elapsed_seconds = conversion_elapsed,
+    conversion_usage = conversion_usage,
+    assessment_elapsed_seconds = assessment_elapsed,
+    assessment_usage = assessment_usage,
+    run_elapsed_seconds = run_elapsed,
+    conversion_mode = conversion,
+    conversion_provider = if (identical(conversion, "llm")) provider_alias(conversion_provider) else "none",
+    conversion_model = if (identical(conversion, "llm")) conversion_model else ""
   )
   provenance$response_characters <- nchar(raw_response)
   provenance$response_bytes <- nchar(raw_response, type = "bytes")
@@ -272,6 +354,8 @@ run_article <- function(article_path = NULL, scale = "mqs", provider = "gemini",
     scale = scale,
     items = items,
     provenance = provenance,
+    usage = assessment_usage,
+    elapsed_seconds = assessment_elapsed,
     raw_response = raw_response,
     validation = validation
   )
@@ -344,6 +428,8 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
                         rate_limit_seconds = 0, reference_csv = NULL,
                         reasoning_effort = NULL,
                         validation_mode = c("free", "reference")) {
+  dataset_started_at <- Sys.time()
+  dataset_started <- proc.time()[["elapsed"]]
   if (!dir.exists(articles_dir)) {
     stop("Articles directory not found: ", articles_dir, call. = FALSE)
   }
@@ -396,6 +482,7 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
   results_list <- list()
   evidence_list <- list()
   errors_list <- list()
+  execution_list <- list()
   processed_pending <- 0
 
   for (article_path in article_paths) {
@@ -415,6 +502,7 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
       break
     }
 
+    article_started <- proc.time()[["elapsed"]]
     result <- tryCatch(
       {
       reference_row <- NULL
@@ -468,7 +556,18 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
     )
 
     processed_pending <- processed_pending + 1
-    if (is.null(result)) next
+    if (is.null(result)) {
+      execution_list[[length(execution_list) + 1]] <- execution_report_record(
+        clean_id, basename(article_path), provider, model, "error",
+        fallback_elapsed = unname(proc.time()[["elapsed"]] - article_started)
+      )
+      next
+    }
+
+    execution_list[[length(execution_list) + 1]] <- execution_report_record(
+      clean_id, basename(article_path), provider, model, "completed",
+      provenance = result$provenance
+    )
 
     result_evidence <- result$evidence
     result_evidence$ID <- clean_id
@@ -505,6 +604,38 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
   } else do.call(rbind, evidence_list)
   utils::write.csv2(evidence_df, evidence_path, row.names = FALSE)
 
+  execution_df <- if (length(execution_list)) do.call(rbind, execution_list) else
+    execution_report_record(character(), character(), provider, model, character())
+  execution_path <- file.path(output_dir, paste0(tolower(scale), "_Execution_Report.csv"))
+  utils::write.csv2(execution_df, execution_path, row.names = FALSE)
+
+  dataset_elapsed <- unname(proc.time()[["elapsed"]] - dataset_started)
+  dataset_completed_at <- Sys.time()
+  sum_if_known <- function(column) {
+    values <- as.numeric(execution_df[[column]])
+    if (!length(values) || all(is.na(values))) NA_real_ else sum(values, na.rm = TRUE)
+  }
+  execution_summary <- data.frame(
+    Run_Started_At_UTC = format(dataset_started_at, tz = "UTC", usetz = TRUE),
+    Run_Completed_At_UTC = format(dataset_completed_at, tz = "UTC", usetz = TRUE),
+    Run_Elapsed_Seconds = dataset_elapsed,
+    Scale = scale, Provider = provider_alias(provider), Model = model,
+    Processed_Articles = processed_pending,
+    Completed_Articles = sum(execution_df$Status == "completed", na.rm = TRUE),
+    Failed_Articles = sum(execution_df$Status == "error", na.rm = TRUE),
+    Assessments_With_Usage = sum(!is.na(execution_df$Assessment_Total_Tokens)),
+    Conversions_With_Usage = sum(!is.na(execution_df$Conversion_Total_Tokens)),
+    Assessment_Input_Tokens = sum_if_known("Assessment_Input_Tokens"),
+    Assessment_Output_Tokens = sum_if_known("Assessment_Output_Tokens"),
+    Assessment_Total_Tokens = sum_if_known("Assessment_Total_Tokens"),
+    Conversion_Input_Tokens = sum_if_known("Conversion_Input_Tokens"),
+    Conversion_Output_Tokens = sum_if_known("Conversion_Output_Tokens"),
+    Conversion_Total_Tokens = sum_if_known("Conversion_Total_Tokens"),
+    stringsAsFactors = FALSE
+  )
+  summary_path <- file.path(output_dir, paste0(tolower(scale), "_Execution_Summary.csv"))
+  utils::write.csv2(execution_summary, summary_path, row.names = FALSE)
+
   list(
     results = final_df,
     output_dir = output_dir,
@@ -514,6 +645,10 @@ run_dataset <- function(articles_dir, scale = "mqs", provider = "gemini", model 
     errors_path = errors_path,
     evidence = evidence_df,
     evidence_path = evidence_path,
+    execution = execution_df,
+    execution_path = execution_path,
+    execution_summary = execution_summary,
+    execution_summary_path = summary_path,
     resolved_prompt = resolved
   )
 }
