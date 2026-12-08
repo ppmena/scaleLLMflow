@@ -26,6 +26,7 @@ examples/07_training_mqs_1/articles/.*\.md$
 ^developer$
 ^idUS_scaleLLMflow_v0\.4$
 ^scaleLLMflow_0\.4\.0\.zip$
+^archive$
 ^examples/.*/results(/|$)
 ^examples/.*/results_md(/|$)
 ^examples/.*/results_md_v003(/|$)

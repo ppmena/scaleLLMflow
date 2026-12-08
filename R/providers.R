@@ -292,7 +292,7 @@ call_gemini <- function(prompt, model, temperature = 0, top_p = 0.1, timeout = 3
   }))
   result <- paste(text[nzchar(text)], collapse = "\n")
   if (!nzchar(result)) stop("Gemini Interaction completed without model output text.", call. = FALSE)
-  result
+  attach_llm_usage(result, parsed$usage %||% parsed$usageMetadata, "gemini")
 }
 
 call_gemini_multimodal <- function(prompt, images, model, temperature = 0,
@@ -343,7 +343,7 @@ call_gemini_multimodal <- function(prompt, images, model, temperature = 0,
   if (!nzchar(result)) {
     stop("Gemini multimodal response did not contain readable output text.", call. = FALSE)
   }
-  result
+  attach_llm_usage(result, parsed$usage %||% parsed$usageMetadata, "gemini")
 }
 
 run_llm_multimodal <- function(prompt, images, provider = "gemini",
@@ -355,13 +355,13 @@ run_llm_multimodal <- function(prompt, images, provider = "gemini",
   if (!identical(provider, "gemini")) {
     stop("Figure-aware conversion currently requires provider = 'gemini'.", call. = FALSE)
   }
-  with_retries(
+  attach_execution_time(function() with_retries(
     function() call_gemini_multimodal(
       prompt, images = images, model = model, temperature = temperature,
       timeout = timeout, api_key = api_key, project_id = project_id
     ), provider, model, max_retries, retry_wait_seconds, retry_backoff,
     rate_limit_seconds
-  )
+  ))
 }
 
 call_openai <- function(prompt, model, temperature = 0, timeout = 300, api_key = NULL,
@@ -408,13 +408,13 @@ call_openai <- function(prompt, model, temperature = 0, timeout = 300, api_key =
 
   parsed <- httr2::resp_body_json(resp, simplifyVector = FALSE)
   if (!is.null(parsed$output_text)) {
-    return(parsed$output_text)
+    return(attach_llm_usage(parsed$output_text, parsed$usage, "openai"))
   }
 
   # Also accept Chat Completions responses when a compatible endpoint or
   # proxy returns the conventional choices/message/content shape.
   if (!is.null(parsed$choices[[1]]$message$content)) {
-    return(parsed$choices[[1]]$message$content)
+    return(attach_llm_usage(parsed$choices[[1]]$message$content, parsed$usage, "openai"))
   }
 
   text <- unlist(lapply(parsed$output %||% list(), function(output_item) {
@@ -427,7 +427,7 @@ call_openai <- function(prompt, model, temperature = 0, timeout = 300, api_key =
   if (!nzchar(result)) {
     stop("OpenAI response did not contain readable output text.", call. = FALSE)
   }
-  result
+  attach_llm_usage(result, parsed$usage, "openai")
 }
 
 call_chatgpt_plan <- function(prompt, model, temperature = 0, timeout = 300,
@@ -443,7 +443,7 @@ call_chatgpt_plan <- function(prompt, model, temperature = 0, timeout = 300,
   ), timeout = timeout)
   text <- as.character(result$text %||% "")
   if (!nzchar(text)) stop("ChatGPT plan response did not contain readable output text.", call. = FALSE)
-  text
+  attach_llm_usage(text, result$usage, "chatgpt_plan")
 }
 
 call_claude <- function(prompt, model, temperature = 0, timeout = 300,
@@ -476,7 +476,7 @@ call_claude <- function(prompt, model, temperature = 0, timeout = 300,
   }), use.names = FALSE)
   result <- paste(text[nzchar(text)], collapse = "\n")
   if (!nzchar(result)) stop("Claude response did not contain readable output text.", call. = FALSE)
-  result
+  attach_llm_usage(result, parsed$usage, "claude")
 }
 
 call_mistral <- function(prompt, model, temperature = 0, timeout = 300,
@@ -509,7 +509,7 @@ call_mistral <- function(prompt, model, temperature = 0, timeout = 300,
     result <- paste(vapply(result, function(item) as.character(item$text %||% ""), character(1)), collapse = "")
   }
   if (!nzchar(result)) stop("Mistral response did not contain readable output text.", call. = FALSE)
-  result
+  attach_llm_usage(result, parsed$usage, "mistral")
 }
 
 call_ollama <- function(prompt, model, temperature = 0, timeout = 600,
@@ -537,7 +537,12 @@ call_ollama <- function(prompt, model, temperature = 0, timeout = 600,
   parsed <- httr2::resp_body_json(resp, simplifyVector = FALSE)
   result <- parsed$message$content %||% ""
   if (!nzchar(result)) stop("Ollama response did not contain readable output text.", call. = FALSE)
-  result
+  usage <- list(
+    prompt_eval_count = parsed$prompt_eval_count,
+    eval_count = parsed$eval_count,
+    total_duration = parsed$total_duration
+  )
+  attach_llm_usage(result, usage, "ollama")
 }
 
 `%||%` <- function(x, y) {
@@ -565,13 +570,18 @@ call_ollama <- function(prompt, model, temperature = 0, timeout = 600,
 #' @param reasoning_effort Optional Responses API reasoning effort, for example
 #'   `"none"`, `"low"`, or `"medium"`. GPT-5.6 models require
 #'   `"none"` when `temperature` is used; otherwise temperature is omitted.
+#' @param return_metadata Whether to attach `scaleLLMflow_usage` and
+#'   `scaleLLMflow_elapsed_seconds` attributes to the character response.
+#'   Provider usage fields that are unavailable are `NA`.
+#' @return A character response; with `return_metadata = TRUE`, it also includes
+#'   usage and elapsed-time attributes.
 #' @export
 run_llm <- function(prompt, provider = "gemini", model = "gemini-3.5-flash-lite",
                     temperature = 0, top_p = 0.1, timeout = 300,
                     api_key = NULL, project_id = NULL, max_retries = 3,
                     retry_wait_seconds = 1, retry_backoff = 2,
                     rate_limit_seconds = 0, response_schema = NULL,
-                    reasoning_effort = NULL) {
+                    reasoning_effort = NULL, return_metadata = FALSE) {
   # RoB 2 deliberately uses the proposal's flat-line schema; provider JSON
   # schema enforcement would reject that response format before our validator.
   if (!is.null(response_schema) && identical(response_schema$type, "rob2_lines")) {
@@ -579,38 +589,33 @@ run_llm <- function(prompt, provider = "gemini", model = "gemini-3.5-flash-lite"
   }
   provider <- provider_alias(provider)
 
-  if (provider == "gemini") {
-    return(with_retries(function() call_gemini(prompt, model, temperature, top_p, timeout, api_key, project_id, response_schema),
-      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  if (provider == "openai") {
-    if (is.null(reasoning_effort) && grepl("^gpt-5\\.6", tolower(model))) {
-      reasoning_effort <- "none"
-    }
-    return(with_retries(function() call_openai(prompt, model, temperature, timeout, api_key, project_id, response_schema, reasoning_effort),
-      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  if (provider == "chatgpt_plan") {
-    return(with_retries(function() call_chatgpt_plan(prompt, model, temperature, timeout, response_schema, reasoning_effort),
-      provider, model %||% "auto", max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  if (provider == "claude") {
-    return(with_retries(function() call_claude(prompt, model, temperature, timeout, api_key, response_schema),
-      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  if (provider == "mistral") {
-    return(with_retries(function() call_mistral(prompt, model, temperature, timeout, api_key, response_schema),
-      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  if (provider == "ollama") {
-    return(with_retries(function() call_ollama(prompt, model, temperature, timeout, api_key, response_schema),
-      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds))
-  }
-
-  stop("Unsupported provider: ", provider, call. = FALSE)
+  operation <- switch(provider,
+    gemini = function() with_retries(
+      function() call_gemini(prompt, model, temperature, top_p, timeout, api_key, project_id, response_schema),
+      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds),
+    openai = {
+      if (is.null(reasoning_effort) && grepl("^gpt-5\\.6", tolower(model))) reasoning_effort <- "none"
+      function() with_retries(
+        function() call_openai(prompt, model, temperature, timeout, api_key, project_id, response_schema, reasoning_effort),
+        provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds)
+    },
+    chatgpt_plan = function() with_retries(
+      function() call_chatgpt_plan(prompt, model, temperature, timeout, response_schema, reasoning_effort),
+      provider, model %||% "auto", max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds),
+    claude = function() with_retries(
+      function() call_claude(prompt, model, temperature, timeout, api_key, response_schema),
+      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds),
+    mistral = function() with_retries(
+      function() call_mistral(prompt, model, temperature, timeout, api_key, response_schema),
+      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds),
+    ollama = function() with_retries(
+      function() call_ollama(prompt, model, temperature, timeout, api_key, response_schema),
+      provider, model, max_retries, retry_wait_seconds, retry_backoff, rate_limit_seconds),
+    NULL
+  )
+  if (is.null(operation)) stop("Unsupported provider: ", provider, call. = FALSE)
+  result <- attach_execution_time(operation)
+  if (isTRUE(return_metadata)) return(result)
+  attributes(result) <- NULL
+  result
 }

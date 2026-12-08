@@ -1,4 +1,13 @@
-# scaleLLMflow (unreleased)
+# scaleLLMflow 0.4.4
+
+## Execution metrics
+
+- Record elapsed time for scoring and document conversion, including retries
+  and rate-limit waits.
+- Preserve provider-reported input, output, total, cached, and reasoning token
+  counts when available; leave unsupported usage values unavailable rather
+  than estimating them.
+- Add per-document execution reports and run-level summaries to dataset output.
 
 # scaleLLMflow 0.4.3
 

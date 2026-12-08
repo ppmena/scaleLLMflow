@@ -122,9 +122,13 @@ convert_article_markdown_llm <- function(article_text, provider = "openai",
     prompt <- sub("{article_text}", article_text, prompt, fixed = TRUE)
   }
   result <- run_llm(prompt, provider = provider, model = model,
-    temperature = temperature, ...)
+    temperature = temperature, return_metadata = TRUE, ...)
+  usage <- llm_usage(result)
+  elapsed <- llm_elapsed_seconds(result)
   result <- sub("^```(?:markdown|md)?\\s*", "", result, ignore.case = TRUE)
   result <- sub("\\s*```$", "", result)
+  attr(result, "scaleLLMflow_usage") <- usage
+  attr(result, "scaleLLMflow_elapsed_seconds") <- elapsed
   result
 }
 
@@ -189,27 +193,30 @@ extract_pdf_figures_llm <- function(pdf_path, page_texts, provider, model,
                                     temperature = 0, figure_dpi = 144,
                                     figure_page_batch_size = 3, ...) {
   pages <- detect_figure_pages(page_texts)
-  if (!length(pages)) return("")
+  if (!length(pages)) return(structure("", scaleLLMflow_conversion_calls = list()))
   if (!identical(provider_alias(provider), "gemini")) {
     warning("Figure-aware conversion requires provider = 'gemini'; figure pages were skipped.", call. = FALSE)
-    return("")
+    return(structure("", scaleLLMflow_conversion_calls = list()))
   }
   if (!is.numeric(figure_page_batch_size) || length(figure_page_batch_size) != 1 ||
       figure_page_batch_size < 1 || figure_page_batch_size != as.integer(figure_page_batch_size)) {
     stop("figure_page_batch_size must be a positive integer.", call. = FALSE)
   }
   page_batches <- split(pages, ceiling(seq_along(pages) / as.integer(figure_page_batch_size)))
-  results <- vapply(page_batches, function(batch) {
+  results <- lapply(page_batches, function(batch) {
     images <- lapply(batch, function(page) pdf_page_image_payload(pdf_path, page, dpi = figure_dpi))
     prompt <- figure_conversion_prompt(batch)
     result <- do.call(run_llm_multimodal, c(
       list(prompt = prompt, images = images, provider = provider, model = model,
            temperature = temperature), list(...)
     ))
+    metrics <- llm_call_metrics(result)
     result <- sub("^```(?:markdown|md)?\\s*", "", result, ignore.case = TRUE)
-    sub("\\s*```$", "", result)
-  }, character(1))
-  paste(results[nzchar(trimws(results))], collapse = "\n\n")
+    list(text = sub("\\s*```$", "", result), metrics = metrics)
+  })
+  output <- paste(vapply(results, `[[`, character(1), "text")[nzchar(trimws(vapply(results, `[[`, character(1), "text")))], collapse = "\n\n")
+  attr(output, "scaleLLMflow_conversion_calls") <- lapply(results, `[[`, "metrics")
+  output
 }
 
 #' Extract text from a PDF article.
@@ -254,12 +261,14 @@ extract_pdf_text <- function(pdf_path, strip_references = TRUE, tables_advanced 
   }
 
   conversion <- match.arg(conversion, c("basic", "llm"))
+  conversion_calls <- list()
   markdown_text <- if (conversion == "llm") {
     chunks <- split_article_text_chunks(article_text, max_chars = max_chars)
-    text_markdown <- paste(vapply(chunks, function(chunk) convert_article_markdown_llm(
+    converted_chunks <- lapply(chunks, function(chunk) convert_article_markdown_llm(
       chunk, provider = provider, model = model, temperature = temperature,
-      prompt = conversion_prompt, max_chars = max_chars, ...), character(1)),
-      collapse = "\n\n")
+      prompt = conversion_prompt, max_chars = max_chars, ...))
+    conversion_calls <- lapply(converted_chunks, llm_call_metrics)
+    text_markdown <- paste(vapply(converted_chunks, as.character, character(1)), collapse = "\n\n")
     figure_markdown <- if (isTRUE(figures_advanced)) {
       extract_pdf_figures_llm(
         pdf_path, page_texts = page_texts, provider = provider, model = model,
@@ -267,8 +276,11 @@ extract_pdf_text <- function(pdf_path, strip_references = TRUE, tables_advanced 
         figure_page_batch_size = figure_page_batch_size, ...
       )
     } else ""
+    conversion_calls <- c(conversion_calls,
+      attr(figure_markdown, "scaleLLMflow_conversion_calls", exact = TRUE) %||% list())
     if (nzchar(figure_markdown)) paste(text_markdown, figure_markdown, sep = "\n\n") else text_markdown
   } else structure_article_markdown(article_text, tables_advanced = tables_advanced)
+  attr(markdown_text, "scaleLLMflow_conversion_calls") <- conversion_calls
   if (isTRUE(cache_markdown)) {
     md_path <- file.path(dirname(pdf_path), paste0(tools::file_path_sans_ext(basename(pdf_path)), ".md"))
     tmp_path <- tempfile("scaleLLMflow-cache-", tmpdir = dirname(md_path), fileext = ".md")

@@ -14,6 +14,7 @@ The package is model- and scale-agnostic: it provides the workflow infrastructur
 - Free evaluation and reference-comparison modes.
 - Retries, exponential backoff, rate limiting, and detailed errors.
 - Audit logs with raw responses, evidence, reasons, hashes, versions, input sizes, and execution parameters.
+- Per-call elapsed time and provider-reported token usage when available.
 - Consolidated dataset reports for scores, evidence, and errors.
 - Registry auditing and duplicate-prompt checks.
 - Utilities for local prompt training and comparison.
@@ -24,7 +25,7 @@ From a local checkout:
 
 ```powershell
 R CMD build .
-R CMD INSTALL scaleLLMflow_0.4.3.tar.gz
+R CMD INSTALL scaleLLMflow_0.4.4.tar.gz
 ```
 
 For development in RStudio:
@@ -228,6 +229,8 @@ results/
     prompt_used.md
     my_scale_Consensus_Report.csv
     my_scale_Evidence_Report.csv
+    my_scale_Execution_Report.csv
+    my_scale_Execution_Summary.csv
     article_A_AuditLog.txt
     article_B_AuditLog.txt
     my_scale_Errors.csv       # only when errors occurred
@@ -235,7 +238,7 @@ results/
 
 The consensus report contains obtained item scores and calculated totals. The evidence report contains one row per document and item with `ID`, `Item`, `Score`, `Decision`, `Evidence`, and `Reason`. Errors are written only when at least one document fails. Direct `run_article()` calls can also write an individual evidence CSV.
 
-Audit metadata records the provider, model, prompt version, package and R versions, generation settings, retry settings, input sizes, and SHA-256 hashes for source text, prompt, request, and raw response.
+Audit metadata records the provider, model, prompt version, package and R versions, generation settings, retry settings, input sizes, elapsed time, token usage when returned by the provider, and SHA-256 hashes for source text, prompt, request, and raw response. Dataset runs also write an execution report with separate conversion and scoring time/token fields and a run-level summary. Missing provider usage fields remain unavailable; the package does not estimate token counts or costs.
 
 ## Local scale development and prompt training
 

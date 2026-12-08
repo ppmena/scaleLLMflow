@@ -168,7 +168,7 @@ async function run(state, request) {
   const result = await api(state, "/responses", { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify(body) });
   const text = result.body.output_text || (result.body.output || []).flatMap((item) => item.content || []).map((item) => item.text || "").filter(Boolean).join("\n");
   if (!text) throw new Error("ChatGPT response did not contain readable output text.");
-  return { state: result.state, text, model: request.model };
+  return { state: result.state, text, model: request.model, usage: result.body.usage || null };
 }
 
 async function handle(command, payload) {
@@ -177,7 +177,7 @@ async function handle(command, payload) {
   if (command === "login") { state = await authorize(state, payload.label || "scaleLLMflow"); return { status: "connected", sharing: (state.scope || "").includes(sharingScope), identity: state.identity || null }; }
   if (command === "logout") return { status: "disconnected", revocation_confirmed: await disconnect(state) };
   if (command === "models") return { models: await models(state) };
-  if (command === "run") { const result = await run(state, payload); if (result.state !== state) await writeState(result.state); return { text: result.text, model: result.model }; }
+  if (command === "run") { const result = await run(state, payload); if (result.state !== state) await writeState(result.state); return { text: result.text, model: result.model, usage: result.usage }; }
   throw new Error(`Unknown bridge command: ${command}`);
 }
 

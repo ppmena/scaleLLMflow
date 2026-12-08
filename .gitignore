@@ -8,6 +8,7 @@ resultados/
 developer/
 local-assets/
 training/
+archive/
 tmp/
 scaleLLMflow.Rcheck/
 node_modules/
