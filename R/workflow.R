@@ -354,8 +354,6 @@ run_article <- function(article_path = NULL, scale = "mqs", provider = "gemini",
     scale = scale,
     items = items,
     provenance = provenance,
-    usage = assessment_usage,
-    elapsed_seconds = assessment_elapsed,
     raw_response = raw_response,
     validation = validation
   )
