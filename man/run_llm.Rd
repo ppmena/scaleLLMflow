@@ -18,7 +18,8 @@ run_llm(
   retry_backoff = 2,
   rate_limit_seconds = 0,
   response_schema = NULL,
-  reasoning_effort = NULL
+  reasoning_effort = NULL,
+  return_metadata = FALSE
 )
 }
 \arguments{
@@ -54,6 +55,14 @@ as the Google quota/billing project and OpenAI sends it as the project header.}
 \item{reasoning_effort}{Optional Responses API reasoning effort, for example
 \code{"none"}, \code{"low"}, or \code{"medium"}. GPT-5.6 models require
 \code{"none"} when \code{temperature} is used; otherwise temperature is omitted.}
+
+\item{return_metadata}{Whether to attach \code{scaleLLMflow_usage} and
+\code{scaleLLMflow_elapsed_seconds} attributes to the character response.
+Provider usage fields that are unavailable are \code{NA}.}
+}
+\value{
+A character response; with \code{return_metadata = TRUE}, it also includes
+usage and elapsed-time attributes.
 }
 \description{
 Call a supported LLM provider with user-owned API credentials.
