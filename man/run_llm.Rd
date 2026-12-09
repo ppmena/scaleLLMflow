@@ -31,7 +31,7 @@ run_llm(
 \item{model}{Model id.}
 
 \item{temperature}{Sampling temperature. For GPT-5.6 models it is sent only
-when \code{reasoning_effort = "none"}.}
+when \code{reasoning_effort = "none"}; Claude Haiku 5.5 omits it.}
 
 \item{top_p}{Gemini nucleus-sampling value; ignored by OpenAI and Claude.}
 

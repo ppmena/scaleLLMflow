@@ -1,5 +1,6 @@
 # scaleLLMflow 0.4.5
 
+- Omit the unsupported sampling temperature and send registered structured-response schemas for Claude Haiku 5.5 requests.
 - Update the PEDro scale prompt to v012, clarifying item 1 source and eligibility evidence. The refinement was selected on a 100-article training set and requires independent evaluation. All 11 items remain coded; the official score sums items 2–11.
 
 # scaleLLMflow 0.4.4

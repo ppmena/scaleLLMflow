@@ -446,6 +446,25 @@ call_chatgpt_plan <- function(prompt, model, temperature = 0, timeout = 300,
   attach_llm_usage(text, result$usage, "chatgpt_plan")
 }
 
+claude_request_body <- function(prompt, model, temperature, response_schema = NULL) {
+  body <- list(
+    model = model,
+    max_tokens = 8192,
+    temperature = temperature,
+    messages = list(list(role = "user", content = prompt))
+  )
+  # Haiku 5.5 rejects sampling parameters even if supplied as JSON null.
+  if (grepl("^claude-haiku-5-5($|-)", tolower(model))) {
+    body$temperature <- NULL
+    if (!is.null(response_schema) && !identical(response_schema$type, "legacy_lines")) {
+      body$output_config <- list(format = list(
+        type = "json_schema", schema = build_gemini_json_schema(response_schema)
+      ))
+    }
+  }
+  body
+}
+
 call_claude <- function(prompt, model, temperature = 0, timeout = 300,
                         api_key = NULL, response_schema = NULL) {
   if (is.null(api_key) || !nzchar(api_key)) {
@@ -454,12 +473,7 @@ call_claude <- function(prompt, model, temperature = 0, timeout = 300,
 
   # Anthropic Messages API. The scale prompt requires strict JSON and the
   # parser validates the response against the registered scale schema.
-  body <- list(
-    model = model,
-    max_tokens = 8192,
-    temperature = temperature,
-    messages = list(list(role = "user", content = prompt))
-  )
+  body <- claude_request_body(prompt, model, temperature, response_schema)
 
   resp <- httr2::request("https://api.anthropic.com/v1/messages") |>
     httr2::req_headers(
@@ -556,7 +570,7 @@ call_ollama <- function(prompt, model, temperature = 0, timeout = 600,
 #'   `"anthropic"`, `"mistral"`, or `"ollama"`.
 #' @param model Model id.
 #' @param temperature Sampling temperature. For GPT-5.6 models it is sent only
-#'   when `reasoning_effort = "none"`.
+#'   when `reasoning_effort = "none"`; Claude Haiku 5.5 omits it.
 #' @param top_p Gemini nucleus-sampling value; ignored by OpenAI and Claude.
 #' @param timeout Maximum duration in seconds for each individual API attempt.
 #' @param max_retries Maximum retries for transient failures.
